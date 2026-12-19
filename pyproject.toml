@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mapsmonitoring-pro"
+version = "0.1.0"
+description = "Portable LULC monitoring for urban and mine sprawl from drone and satellite imagery, with a Google Earth Engine link"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "rasterio>=1.3.9",
+  "scikit-learn>=1.3",
+  "matplotlib>=3.7",
+  "jinja2>=3.1",
+  "PySide6-Essentials>=6.6",
+]
+
+[project.optional-dependencies]
+gee = ["earthengine-api>=1.0"]
+dev = ["pytest>=7", "pyinstaller>=6.3", "pillow"]
+
+[project.scripts]
+mapsmon = "mapsmon.cli:main"
+
+[project.gui-scripts]
+mapsmonitoring-pro = "mapsmon.gui.main_window:main"
+
+[tool.setuptools.packages.find]
+include = ["mapsmon*"]
+
+[tool.setuptools.package-data]
+mapsmon = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::PendingDeprecationWarning"]
