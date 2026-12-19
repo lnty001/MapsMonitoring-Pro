@@ -15,13 +15,27 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from matplotlib.colors import ListedColormap  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
 from .classify import CLASSES  # noqa: E402
 
-plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.titlesize": 11,
-                     "axes.titleweight": "bold", "figure.dpi": 110})
+from cycler import cycler  # noqa: E402
+
+INK, MUTED, GRID = "#0f172a", "#64748b", "#e2e8f0"
+SERIES = ["#0d9488", "#0ea5e9", "#f97316", "#8b5cf6", "#e11d48", "#84cc16", "#eab308", "#64748b"]
+URBAN_STEPS = ["#fdba74", "#f97316", "#dc2626", "#991b1b", "#450a0a"]
+MINE_STEPS = ["#c4b5fd", "#8b5cf6", "#6d28d9", "#4c1d95", "#2e1065"]
+BASEMAP = LinearSegmentedColormap.from_list("basemap", ["#f8fafc", "#cbd5e1", "#64748b"])
+plt.rcParams.update({
+    "font.family": ["Segoe UI", "Inter", "DejaVu Sans"], "font.size": 9, "figure.dpi": 110,
+    "axes.titlesize": 12, "axes.titleweight": "bold", "axes.titlecolor": INK, "axes.titlelocation": "left",
+    "axes.titlepad": 12, "axes.labelcolor": "#334155", "axes.edgecolor": "#cbd5e1", "axes.linewidth": 0.8,
+    "axes.spines.top": False, "axes.spines.right": False, "axes.grid": False, "axes.prop_cycle": cycler(color=SERIES),
+    "grid.color": GRID, "grid.linewidth": 0.8, "xtick.color": MUTED, "ytick.color": MUTED,
+    "xtick.labelsize": 8, "ytick.labelsize": 8, "legend.frameon": True, "legend.framealpha": 0.92,
+    "legend.edgecolor": GRID, "legend.fancybox": True, "figure.facecolor": "white", "savefig.facecolor": "white",
+})
 
 
 # ------------------------------------------------------------------------------------------ figures
@@ -115,7 +129,8 @@ def overlay_map(base: np.ndarray, masks: Sequence[np.ndarray], labels: Sequence[
                 title: str, profile: Optional[dict] = None):
     """Grey base (e.g. NDVI) with coloured expansion layers for each date (sprawl map)."""
     fig, ax = plt.subplots(figsize=(7, 6))
-    ax.imshow(base, cmap="Greys_r", extent=_extent(profile), alpha=0.6)
+    lo, hi = (np.nanpercentile(base, [2, 98]) if np.isfinite(base).any() else (0, 1))
+    ax.imshow(base, cmap=BASEMAP, vmin=lo, vmax=hi, extent=_extent(profile), alpha=0.9)
     handles = []
     for m, lab, col in zip(masks, labels, colors):
         ax.imshow(np.where(m, 1, np.nan), cmap=ListedColormap([col]), extent=_extent(profile),
@@ -141,7 +156,14 @@ def bar_chart(rows: List[dict], label_key: str, value_keys: Sequence[str], title
     ax.set_ylabel(ylabel)
     ax.set_title(title)
     ax.legend(fontsize=7, ncol=min(n, 4))
-    ax.grid(axis="y", alpha=0.3)
+    ax.grid(axis="y")
+    ax.set_axisbelow(True)
+    ax.spines["left"].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+    if n == 1:
+        ax.get_legend().remove()
+        for c in ax.containers:
+            ax.bar_label(c, fmt="%.1f", padding=3, fontsize=8, color=INK)
     fig.tight_layout()
     return fig
 
@@ -149,10 +171,11 @@ def bar_chart(rows: List[dict], label_key: str, value_keys: Sequence[str], title
 def line_chart(rows: List[dict], x_key: str, y_keys: Sequence[str], title: str, ylabel: str = ""):
     fig, ax = plt.subplots(figsize=(8, 4))
     for k in y_keys:
-        ax.plot([r[x_key] for r in rows], [r.get(k) for r in rows], marker="o", label=k)
+        ax.plot([r[x_key] for r in rows], [r.get(k) for r in rows], marker="o", label=k, lw=2.2, ms=5,
+                markerfacecolor="white", markeredgewidth=1.8)
     ax.set_title(title)
     ax.set_ylabel(ylabel)
-    ax.grid(alpha=0.3)
+    ax.grid(axis="y")
     ax.legend(fontsize=7)
     fig.tight_layout()
     return fig
@@ -163,7 +186,7 @@ def transition_heatmap(matrix: Mapping[str, Mapping[str, float]], title: str = "
     cols = list(next(iter(matrix.values())))
     data = np.array([[matrix[r][c] for c in cols] for r in rows])
     fig, ax = plt.subplots(figsize=(7, 5.5))
-    im = ax.imshow(data, cmap="YlOrRd")
+    im = ax.imshow(data, cmap=LinearSegmentedColormap.from_list("tm", ["#f8fafc", "#5eead4", "#0d9488", "#134e4a"]))
     ax.set_xticks(range(len(cols)))
     ax.set_xticklabels(cols, rotation=40, ha="right", fontsize=7)
     ax.set_yticks(range(len(rows)))
@@ -174,11 +197,18 @@ def transition_heatmap(matrix: Mapping[str, Mapping[str, float]], title: str = "
         for j in range(len(cols)):
             if data[i, j] > 0:
                 ax.text(j, i, f"{data[i, j]:.0f}", ha="center", va="center", fontsize=6,
-                        color="white" if data[i, j] > data.max() * 0.6 else "black")
+                        color="white" if data[i, j] > data.max() * 0.45 else INK)
     fig.colorbar(im, ax=ax, shrink=0.8)
     ax.set_title(title)
     fig.tight_layout()
     return fig
+
+
+def fig_title(fig) -> str:
+    if not fig.axes:
+        return ""
+    ax = fig.axes[0]
+    return ax.get_title("left") or ax.get_title() or ax.get_title("right")
 
 
 def fig_to_png(fig, path: Optional[str] = None, dpi: int = 200) -> bytes:
@@ -224,7 +254,7 @@ class Report:
             for fig in s.figures:
                 fig_no += 1
                 b64 = base64.b64encode(fig_to_png(fig, dpi=150)).decode()
-                cap = fig.axes[0].get_title() if fig.axes else ""
+                cap = fig_title(fig)
                 imgs.append({"b64": b64, "caption": f"Figure {fig_no}. {cap}"})
             tabs = []
             for cap, rows in s.tables:
@@ -291,7 +321,10 @@ class Report:
                 for f in s.figures:
                     fig_no += 1
                     if f.axes:
-                        f.axes[0].set_title(f"Figure {fig_no}. {f.axes[0].get_title()}")
+                        t0 = fig_title(f)
+                        for loc in ("left", "center", "right"):
+                            f.axes[0].set_title("", loc=loc)
+                        f.axes[0].set_title(f"Figure {fig_no}. {t0}")
                     pdf.savefig(f)
         return path
 
@@ -328,32 +361,39 @@ _HTML = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>{{ r.title }}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
- :root{--ink:#1d2733;--muted:#5b6b7b;--accent:#1f6f8b;--line:#dde3e8;}
- body{font-family:"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);margin:0;background:#f4f6f8}
- .page{max-width:1000px;margin:0 auto;background:#fff;padding:48px 56px;box-shadow:0 0 24px #0001}
- header{border-bottom:4px solid var(--accent);padding-bottom:18px;margin-bottom:28px;display:flex;gap:20px;align-items:center}
- header img{height:64px} h1{margin:0;font-size:28px} .sub{color:var(--muted);margin-top:4px}
- .meta{color:var(--muted);font-size:13px;margin-top:8px}
- h2{color:var(--accent);border-bottom:1px solid var(--line);padding-bottom:6px;margin-top:40px}
- p{line-height:1.6;white-space:pre-wrap}
- figure{margin:22px 0;text-align:center} figure img{max-width:100%;border:1px solid var(--line)}
- figcaption{font-size:13px;color:var(--muted);margin-top:6px}
- table{border-collapse:collapse;width:100%;font-size:12.5px;margin:8px 0 22px}
- th{background:var(--accent);color:#fff;padding:6px 8px;text-align:left}
- td{padding:5px 8px;border-bottom:1px solid var(--line)} tr:nth-child(even) td{background:#f7f9fa}
- caption{caption-side:top;text-align:left;font-weight:600;padding-bottom:6px}
- footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
- @media print{body{background:#fff}.page{box-shadow:none;padding:0} h2{page-break-before:auto} figure,table{page-break-inside:avoid}}
+ :root{--ink:#0f172a;--muted:#64748b;--accent:#0d9488;--accent2:#0ea5e9;--line:#e2e8f0;--bg:#f1f5f9}
+ *{box-sizing:border-box}
+ body{font-family:"Segoe UI",Inter,Roboto,Arial,sans-serif;color:var(--ink);margin:0;background:var(--bg)}
+ .page{max-width:1040px;margin:32px auto;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 10px 40px #0f172a14}
+ header{background:linear-gradient(120deg,#0b1324 0%,#134e4a 55%,#0d9488 100%);color:#fff;padding:44px 56px 38px;display:flex;gap:22px;align-items:center}
+ header img{height:68px;border-radius:12px;background:#fff;padding:6px}
+ h1{margin:0;font-size:30px;letter-spacing:-.3px} .sub{color:#ccfbf1;margin-top:6px;font-size:16px}
+ .meta{color:#99f6e4;font-size:13px;margin-top:12px}
+ main{padding:34px 56px 20px}
+ nav{background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:16px 22px;margin-bottom:10px}
+ nav ol{margin:8px 0 0;padding-left:20px;columns:2} nav a{color:var(--accent);text-decoration:none} nav a:hover{text-decoration:underline}
+ h2{font-size:21px;margin:44px 0 12px;padding-left:14px;border-left:5px solid var(--accent)}
+ p{line-height:1.65;white-space:pre-wrap;color:#334155}
+ figure{margin:22px 0;padding:14px;border:1px solid var(--line);border-radius:14px;text-align:center;background:#fff}
+ figure img{max-width:100%;border-radius:8px}
+ figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+ .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:14px;margin:10px 0 24px}
+ table{border-collapse:collapse;width:100%;font-size:12.5px}
+ th{background:#f8fafc;color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.4px;padding:10px;text-align:left;border-bottom:1px solid var(--line)}
+ td{padding:8px 10px;border-bottom:1px solid #f1f5f9;font-variant-numeric:tabular-nums} tr:last-child td{border-bottom:none} tr:hover td{background:#f0fdfa}
+ .cap{font-weight:650;margin:22px 0 6px;font-size:14px}
+ footer{margin:30px 56px 34px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+ @media print{body{background:#fff}.page{box-shadow:none;margin:0;border-radius:0} figure,.tbl{page-break-inside:avoid}}
 </style></head><body><div class="page">
 <header>{% if logo %}<img src="data:image/png;base64,{{ logo }}">{% endif %}
 <div><h1>{{ r.title }}</h1>{% if r.subtitle %}<div class="sub">{{ r.subtitle }}</div>{% endif %}
-<div class="meta">{{ r.author }}{% if r.organisation %} &middot; {{ r.organisation }}{% endif %} &middot; {{ date }}</div></div></header>
-<nav><strong>Contents</strong><ol>{% for s in secs %}<li><a href="#s{{ loop.index }}">{{ s.title }}</a></li>{% endfor %}</ol></nav>
+<div class="meta">{{ [r.author, r.organisation, date] | select | join(" &middot; ") }}</div></div></header>
+<main><nav><strong>Contents</strong><ol>{% for s in secs %}<li><a href="#s{{ loop.index }}">{{ s.title }}</a></li>{% endfor %}</ol></nav>
 {% for s in secs %}<section id="s{{ loop.index }}"><h2>{{ loop.index }}. {{ s.title }}</h2>
 {% if s.text %}<p>{{ s.text }}</p>{% endif %}
-{% for t in s.tabs %}<table><caption>{{ t.caption }}</caption><tr>{% for c in t.cols %}<th>{{ c }}</th>{% endfor %}</tr>
-{% for row in t.rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</table>{% endfor %}
+{% for t in s.tabs %}<div class="cap">{{ t.caption }}</div><div class="tbl"><table><tr>{% for c in t.cols %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for row in t.rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endfor %}
 {% for i in s.imgs %}<figure><img src="data:image/png;base64,{{ i.b64 }}"><figcaption>{{ i.caption }}</figcaption></figure>{% endfor %}
-</section>{% endfor %}
+</section>{% endfor %}</main>
 <footer>Generated by MapsMonitoring Pro on {{ date }}. Index formulas and methods are listed in the app's documentation.</footer>
 </div></body></html>"""

@@ -11,12 +11,12 @@ from . import indices as ix
 
 # Standard class scheme used across the app (0 = no data)
 CLASSES: Dict[int, Tuple[str, str]] = {
-    1: ("Water", "#2b83ba"),
-    2: ("Dense vegetation", "#1a9641"),
-    3: ("Sparse vegetation / grass", "#a6d96a"),
-    4: ("Built-up / urban", "#d7191c"),
-    5: ("Bare soil", "#fdae61"),
-    6: ("Mine / quarry / tailings", "#7b3294"),
+    1: ("Water", "#0ea5e9"),
+    2: ("Dense vegetation", "#15803d"),
+    3: ("Sparse vegetation / grass", "#a3e635"),
+    4: ("Built-up / urban", "#ef4444"),
+    5: ("Bare soil", "#fbbf24"),
+    6: ("Mine / quarry / tailings", "#7c3aed"),
 }
 
 

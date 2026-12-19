@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mapsmonitoring-pro"
-version = "0.1.0"
+version = "0.2.0"
 description = "Portable LULC monitoring for urban and mine sprawl from drone and satellite imagery, with a Google Earth Engine link"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -180,20 +180,20 @@ def run_urban_sprawl(scenes: Sequence[Scene], years: Sequence[float], outdir: st
         "Expansion Index (infill / edge-expansion / outlying leapfrog).")
     sec.tables.append(("Built-up land per date", rep["dates"]))
     sec.tables.append(("Growth per period", rep["periods"]))
-    pal = ["#fee5d9", "#fcae91", "#fb6a4a", "#de2d26", "#a50f15"]
+    pal = report.URBAN_STEPS
     base = ix.compute("NDVI", res["stack"][-1]) if "nir" in res["stack"][-1] else np.zeros(masks[0].shape)
     layers = []
     for i in range(len(masks)):
         layers.append(masks[i] if i == 0 else masks[i] & ~np.logical_or.reduce(masks[:i]))
     sec.figures.append(report.overlay_map(base, layers, [f"Built-up {y}" if i == 0 else f"New by {y}"
                                                          for i, y in enumerate(years)],
-                                          pal[-len(masks):] if len(masks) <= 5 else pal, "Urban expansion", prof))
+                                          pal[:len(masks)] if len(masks) <= 5 else pal, "Urban expansion", prof))
     if len(masks) > 1:
         typ, _ = sprawl.growth_typology(masks[-2], masks[-1], px_area)
         write_raster(os.path.join(outdir, "urban_growth_type.tif"), typ, prof, dtype="uint8")
         tmap = {1: ("Infill", "#4daf4a"), 2: ("Edge-expansion", "#ff7f00"), 3: ("Outlying / leapfrog", "#e41a1c")}
         sec.figures.append(report.class_map(typ, f"Growth type {years[-2]}-{years[-1]}", prof, tmap))
-    sec.figures.append(report.bar_chart(rep["dates"], "year", ["built_up_ha"], "Built-up area", colors=["#d7191c"]))
+    sec.figures.append(report.bar_chart(rep["dates"], "year", ["built_up_ha"], "Built-up area", colors=["#f97316"]))
     res["sprawl"] = rep
     res["sections"] = res["sections"] + [sec]
     return res
@@ -221,15 +221,15 @@ def run_mine_monitoring(scenes: Sequence[Scene], years: Sequence[float], outdir:
     sec.tables.append(("Disturbed area per date", rep["dates"]))
     sec.tables.append(("Mine expansion and rehabilitation per period", rep["periods"]))
     layers = [feet[i] if i == 0 else feet[i] & ~np.logical_or.reduce(feet[:i]) for i in range(len(feet))]
-    pal = ["#cbc9e2", "#9e9ac8", "#756bb1", "#54278f", "#3f007d"]
+    pal = report.MINE_STEPS
     sec.figures.append(report.overlay_map(ndvis[-1], layers,
                                           [f"Disturbed {y}" if i == 0 else f"New by {y}" for i, y in enumerate(years)],
-                                          pal[-len(feet):] if len(feet) <= 5 else pal, "Mine footprint expansion", prof))
+                                          pal[:len(feet)] if len(feet) <= 5 else pal, "Mine footprint expansion", prof))
     px = math.sqrt(px_area)
     rings = mine.impact_rings(feet[-1], ndvis[-1], px)
     sec.tables.append((f"Vegetation (NDVI) by distance from the mine, {years[-1]}", rings))
     sec.figures.append(report.bar_chart([r for r in rings], "ring_m", ["mean"], "NDVI with distance from mine",
-                                        ylabel="Mean NDVI", colors=["#1a9641"]))
+                                        ylabel="Mean NDVI", colors=["#0d9488"]))
     wq, water = mine.water_quality(stack[-1])
     if wq.get("water_pixels"):
         wq["water_ha"] = wq["water_pixels"] * px_area / 1e4
@@ -241,7 +241,7 @@ def run_mine_monitoring(scenes: Sequence[Scene], years: Sequence[float], outdir:
             sec.figures.append(report.index_map(spec.compute(stack[-1]), f"{k} {years[-1]}", prof, spec.cmap,
                                                 spec.vmin, spec.vmax, spec.name))
     sec.figures.append(report.bar_chart(rep["dates"], "year", ["disturbed_ha"], "Disturbed (mined) area",
-                                        colors=["#7b3294"]))
+                                        colors=["#8b5cf6"]))
     return {"footprints": feet, "profile": prof, "pixel_area_m2": px_area, "mine": rep, "sections": [sec]}
 
 

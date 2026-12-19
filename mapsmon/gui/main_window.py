@@ -10,12 +10,12 @@ from typing import List, Optional
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from PySide6.QtCore import QObject, QThread, Qt, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import QObject, QSize, QThread, Qt, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QDesktopServices, QIcon  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter,
+    QListWidgetItem, QMainWindow, QFrame, QProgressBar, QScrollArea, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter,
     QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -92,40 +92,146 @@ class MainWindow(QMainWindow):
         self._threads = []
         self.outdir = os.path.join(os.path.expanduser("~"), "MapsMonitoringPro_output")
 
+        from . import theme  # noqa: F401  (stylesheet applied in main())
+        central = QWidget()
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ---- sidebar navigation
+        side = QFrame()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(236)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(8, 22, 8, 12)
+        sl.setSpacing(2)
+        brand = QHBoxLayout()
+        logo = QLabel()
+        icon_path = os.path.join(os.path.dirname(__file__), "..", "assets", "icon.png")
+        if os.path.exists(icon_path):
+            from PySide6.QtGui import QPixmap
+            logo.setPixmap(QPixmap(icon_path).scaled(38, 38, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        brand.addWidget(logo)
+        bt = QVBoxLayout()
+        bt.setSpacing(0)
+        t = QLabel("MapsMonitoring")
+        t.setObjectName("brand")
+        st = QLabel("PRO  ·  LULC monitoring")
+        st.setObjectName("brandSub")
+        bt.addWidget(t)
+        bt.addWidget(st)
+        brand.addLayout(bt, 1)
+        sl.addLayout(brand)
+        sec = QLabel("WORKFLOW")
+        sec.setObjectName("navSection")
+        sl.addWidget(sec)
+        self.nav = QListWidget()
+        self.nav.setObjectName("nav")
+        self.nav.setCursor(Qt.PointingHandCursor)
+        sl.addWidget(self.nav, 1)
+        foot = QLabel(f"v{__version__}  ·  drone · satellite · GEE")
+        foot.setObjectName("sideFoot")
+        sl.addWidget(foot)
+        root.addWidget(side)
+
+        # ---- workspace
+        ws = QWidget()
+        ws.setObjectName("workspace")
+        wl = QVBoxLayout(ws)
+        wl.setContentsMargins(26, 20, 22, 14)
+        wl.setSpacing(14)
+        head = QHBoxLayout()
+        ht = QVBoxLayout()
+        ht.setSpacing(2)
+        self.page_title = QLabel()
+        self.page_title.setObjectName("pageTitle")
+        self.page_sub = QLabel()
+        self.page_sub.setObjectName("pageSub")
+        ht.addWidget(self.page_title)
+        ht.addWidget(self.page_sub)
+        head.addLayout(ht, 1)
+        self.chip_imgs = QLabel("0 images")
+        self.chip_imgs.setObjectName("chip")
+        self.chip_ee = QLabel("Earth Engine offline")
+        self.chip_ee.setObjectName("chipOff")
+        head.addWidget(self.chip_imgs, 0, Qt.AlignTop)
+        head.addWidget(self.chip_ee, 0, Qt.AlignTop)
+        wl.addLayout(head)
+
         split = QSplitter(Qt.Horizontal)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._tab_data(), "1  Data")
-        self.tabs.addTab(self._tab_indices(), "2  Indices")
-        self.tabs.addTab(self._tab_lulc(), "3  LULC && change")
-        self.tabs.addTab(self._tab_urban(), "4  Urban sprawl")
-        self.tabs.addTab(self._tab_mine(), "5  Mine monitoring")
-        self.tabs.addTab(self._tab_gee(), "6  Earth Engine")
-        self.tabs.addTab(self._tab_report(), "7  Report")
+        self.tabs.tabBar().hide()
+        self.tabs.setDocumentMode(True)
+        pages = [
+            ("Data", "Add drone or satellite images (one per date) and set the sensor", self._tab_data, "\u25A4"),
+            ("Spectral indices", "32 vegetation, water, urban, bare-soil, mining and drone RGB indices",
+             self._tab_indices, "\u25D0"),
+            ("Land cover & change", "Classify every date and map what changed", self._tab_lulc, "\u25A6"),
+            ("Urban sprawl", "Growth rate, UEII, entropy, leapfrog growth and SDG 11.3.1", self._tab_urban, "\u2302"),
+            ("Mine monitoring", "Footprint, expansion, rehabilitation, impact zones and water",
+             self._tab_mine, "\u26CF"),
+            ("Earth Engine", "Big regions and long time series on Google's servers", self._tab_gee, "\u2601"),
+            ("Report", "Professional HTML and PDF reports with maps, charts and tables", self._tab_report, "\u25A3"),
+        ]
+        self._pages = pages
+        for title, sub, fn, glyph in pages:
+            self.tabs.addTab(self._wrap(fn()), title)
+            it = QListWidgetItem(f"{glyph}    {title}")
+            it.setSizeHint(QSize(200, 44))
+            self.nav.addItem(it)
+        self.nav.currentRowChanged.connect(self._go)
         split.addWidget(self.tabs)
 
-        right = QWidget()
+        right = QFrame()
+        right.setObjectName("card")
         rl = QVBoxLayout(right)
+        rl.setContentsMargins(16, 14, 16, 14)
+        rl.setSpacing(8)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Map / chart:"))
+        lt = QLabel("Map viewer")
+        lt.setObjectName("cardTitle")
+        top.addWidget(lt)
+        top.addSpacing(10)
         self.fig_combo = QComboBox()
+        self.fig_combo.setPlaceholderText("Results appear here after you run a workflow")
         self.fig_combo.currentIndexChanged.connect(self._show_figure)
         top.addWidget(self.fig_combo, 1)
-        b = QPushButton("Save PNG...")
+        b = QPushButton("Export PNG")
         b.clicked.connect(self._save_png)
         top.addWidget(b)
         rl.addLayout(top)
-        self.canvas = FigureCanvasQTAgg(Figure(figsize=(7, 6)))
-        rl.addWidget(NavigationToolbar2QT(self.canvas, self))
+        self.canvas = FigureCanvasQTAgg(Figure(figsize=(7, 6), facecolor="white"))
+        self._placeholder()
+        tb = NavigationToolbar2QT(self.canvas, self)
+        tb.setIconSize(QSize(18, 18))
+        rl.addWidget(tb)
         rl.addWidget(self.canvas, 4)
+        lab = QLabel("Activity")
+        lab.setObjectName("cardTitle")
+        rl.addWidget(lab)
         self.logbox = QPlainTextEdit()
+        self.logbox.setObjectName("console")
         self.logbox.setReadOnly(True)
+        self.logbox.setMaximumHeight(150)
         rl.addWidget(self.logbox, 1)
         split.addWidget(right)
-        split.setSizes([620, 880])
-        self.setCentralWidget(split)
+        split.setSizes([700, 800])
+        split.setChildrenCollapsible(False)
+        wl.addWidget(split, 1)
+        root.addWidget(ws, 1)
+        self.setCentralWidget(central)
+
+        self.busy = QProgressBar()
+        self.busy.setRange(0, 0)
+        self.busy.setFixedWidth(180)
+        self.busy.setFixedHeight(6)
+        self.busy.hide()
+        self.statusBar().addPermanentWidget(self.busy)
+        self.statusBar().showMessage("Ready")
+        self.nav.setCurrentRow(0)
         self._figs = []
         self._menu()
-        self.log(f"Welcome to {APP_NAME}. Add imagery in tab 1 (or Help > Load demo data), then run a workflow.")
+        self.log(f"Welcome to {APP_NAME}. Add imagery on the Data page (or Help > Load demo data), then run a workflow.")
 
     # ------------------------------------------------------------------------------------------- helpers
     def _menu(self):
@@ -153,8 +259,67 @@ class MainWindow(QMainWindow):
             "for drone and satellite imagery, with a Google Earth Engine link for big jobs."))
         h.addAction(a)
 
+    def _wrap(self, page: QWidget) -> QScrollArea:
+        card = QFrame()
+        card.setObjectName("card")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(22, 20, 22, 20)
+        cl.addWidget(page)
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(0, 0, 6, 0)
+        hl.addWidget(card)
+        for form in page.findChildren(QFormLayout) + ([page.layout()] if isinstance(page.layout(), QFormLayout) else []):
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            form.setVerticalSpacing(12)
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sa.setWidget(holder)
+        return sa
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        lab = QLabel(text.replace("\n", " "))
+        lab.setObjectName("hint")
+        lab.setWordWrap(True)
+        return lab
+
+    def _go(self, i: int):
+        if i < 0:
+            return
+        self.tabs.setCurrentIndex(i)
+        title, sub = self._pages[i][0], self._pages[i][1]
+        self.page_title.setText(title)
+        self.page_sub.setText(sub)
+
+    def _placeholder(self):
+        fig = self.canvas.figure
+        fig.clear()
+        ax = fig.add_subplot(111)
+        ax.set_axis_off()
+        ax.text(0.5, 0.60, "No map yet", ha="center", va="center", fontsize=18, color="#0f172a", fontweight="bold")
+        ax.text(0.5, 0.46, "Load imagery (or Help \u203a Load demo data) and run a workflow.\n"
+                "Maps, charts and change results will appear here.", ha="center", va="center", fontsize=10,
+                color="#64748b", linespacing=1.6)
+        self.canvas.draw_idle()
+
+    def _update_chips(self):
+        n = len(self.scenes)
+        self.chip_imgs.setText(f"{n} image{'s' if n != 1 else ''}")
+        if self.ee_ready:
+            self.chip_ee.setText("Earth Engine connected")
+            self.chip_ee.setObjectName("chip")
+        else:
+            self.chip_ee.setText("Earth Engine offline")
+            self.chip_ee.setObjectName("chipOff")
+        self.chip_ee.style().unpolish(self.chip_ee)
+        self.chip_ee.style().polish(self.chip_ee)
+
     def log(self, msg: str):
-        self.logbox.appendPlainText(msg)
+        import datetime
+        self.logbox.appendPlainText(f"{datetime.datetime.now():%H:%M:%S}  {msg}")
+        self.statusBar().showMessage(msg.splitlines()[0][:140] if msg else "")
 
     def _run(self, fn, *args, on_done=None, **kwargs):
         th = QThread(self)
@@ -166,6 +331,7 @@ class MainWindow(QMainWindow):
         def done(res):
             th.quit()
             QApplication.restoreOverrideCursor()
+            self.busy.hide()
             if on_done:
                 on_done(res)
             self.log("Done.")
@@ -173,6 +339,7 @@ class MainWindow(QMainWindow):
         def fail(msg):
             th.quit()
             QApplication.restoreOverrideCursor()
+            self.busy.hide()
             self.log("ERROR: " + msg.splitlines()[0])
             QMessageBox.critical(self, "Error", msg[:3000])
 
@@ -181,6 +348,7 @@ class MainWindow(QMainWindow):
         th.finished.connect(lambda: self._threads.remove((th, w)) if (th, w) in self._threads else None)
         self._threads.append((th, w))
         QApplication.setOverrideCursor(Qt.BusyCursor)
+        self.busy.show()
         th.start()
 
     def _add_sections(self, sections):
@@ -188,7 +356,7 @@ class MainWindow(QMainWindow):
             self.sections.append(s)
             for f in s.figures:
                 self._figs.append(f)
-                self.fig_combo.addItem(f.axes[0].get_title() if f.axes else f"Figure {len(self._figs)}")
+                self.fig_combo.addItem(rp.fig_title(f) or f"Figure {len(self._figs)}")
             it = QListWidgetItem(f"{s.title}  ({len(s.figures)} figures, {len(s.tables)} tables)")
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked)
@@ -200,11 +368,31 @@ class MainWindow(QMainWindow):
     def _show_figure(self, i):
         if i < 0 or i >= len(self._figs):
             return
+        self._restore_sizes()
         src = self._figs[i]
+        if not hasattr(src, "_orig_size"):
+            src._orig_size = tuple(src.get_size_inches())
         self.canvas.figure = src
         src.set_canvas(self.canvas)
+        ratio = self.canvas.devicePixelRatioF() or 1.0
+        w, h = self.canvas.width(), self.canvas.height()
+        if w > 50 and h > 50:
+            src.set_size_inches(w * ratio / src.dpi, h * ratio / src.dpi, forward=False)
+            try:
+                src.tight_layout()
+            except Exception:
+                pass
         self.canvas.draw_idle()
-        self.canvas.resize(self.canvas.size())
+
+    def _restore_sizes(self):
+        """Figures are shown at viewer size; give them back their print size for reports/exports."""
+        for f in self._figs:
+            if hasattr(f, "_orig_size"):
+                f.set_size_inches(*f._orig_size, forward=False)
+                try:
+                    f.tight_layout()
+                except Exception:
+                    pass
 
     def _save_png(self):
         i = self.fig_combo.currentIndex()
@@ -212,7 +400,9 @@ class MainWindow(QMainWindow):
             return
         p, _ = QFileDialog.getSaveFileName(self, "Save figure", self.outdir, "PNG (*.png)")
         if p:
+            self._restore_sizes()
             self._figs[i].savefig(p, dpi=300, bbox_inches="tight")
+            self._show_figure(i)
 
     def _pick_outdir(self):
         d = QFileDialog.getExistingDirectory(self, "Output folder", self.outdir)
@@ -229,8 +419,8 @@ class MainWindow(QMainWindow):
     def _file_row(self, edit: QLineEdit, caption: str, filt: str = "GeoJSON (*.geojson *.json)"):
         row = QHBoxLayout()
         row.addWidget(edit, 1)
-        b = QPushButton("...")
-        b.setFixedWidth(32)
+        b = QPushButton("Browse")
+        b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda: edit.setText(QFileDialog.getOpenFileName(self, caption, "", filt)[0] or edit.text()))
         row.addWidget(b)
         return row
@@ -242,24 +432,34 @@ class MainWindow(QMainWindow):
     def _tab_data(self):
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.addWidget(QLabel("<b>Images</b> - satellite scenes (Sentinel-2, Landsat, Planet...) or drone "
+        lay.addWidget(self._hint("<b>Images</b> - satellite scenes (Sentinel-2, Landsat, Planet...) or drone "
                              "orthomosaics (RGB or multispectral). Add one per date, oldest first."))
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.itemChanged.connect(self._table_edit)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().hide()
+        self.table.setShowGrid(False)
+        self.table.setMinimumHeight(190)
         lay.addWidget(self.table)
         row = QHBoxLayout()
-        for txt, fn in [("Add images...", self._add_images), ("Remove", self._remove_image),
-                        ("Band mapping...", self._band_map), ("Image info", self._image_info)]:
+        for txt, fn in [("+  Add images", self._add_images), ("Band mapping", self._band_map),
+                        ("Image info", self._image_info), ("Remove", self._remove_image)]:
             b = QPushButton(txt)
             b.clicked.connect(fn)
+            b.setCursor(Qt.PointingHandCursor)
+            if txt.startswith("+"):
+                b.setObjectName("primary")
             row.addWidget(b)
+        row.addStretch()
         lay.addLayout(row)
         g = QGroupBox("Settings")
         f = QFormLayout(g)
         self.preset_combo = QComboBox()
+        self.preset_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.preset_combo.setMinimumContentsLength(18)
         for k, p in PRESETS.items():
             self.preset_combo.addItem(p.name, k)
         b = QPushButton("Apply preset to selected")
@@ -272,20 +472,20 @@ class MainWindow(QMainWindow):
         self.factor.setRange(1, 64)
         self.factor.setValue(1)
         self.factor.setToolTip("Analyse at 1/N resolution. Use 4-16 for large drone orthomosaics.")
-        f.addRow("Analysis downsampling (1 = full res)", self.factor)
+        f.addRow("Downsampling (1 = full res)", self.factor)
         self.out_edit = QLineEdit(self.outdir)
         self.out_edit.editingFinished.connect(lambda: setattr(self, "outdir", self.out_edit.text()))
         orow = QHBoxLayout()
         orow.addWidget(self.out_edit, 1)
-        b = QPushButton("...")
-        b.setFixedWidth(32)
+        b = QPushButton("Browse")
         b.clicked.connect(self._pick_outdir)
         orow.addWidget(b)
         f.addRow("Output folder", orow)
         self.aoi_edit = QLineEdit()
         f.addRow("Study area (optional GeoJSON)", self._file_row(self.aoi_edit, "Study area"))
         lay.addWidget(g)
-        b = QPushButton("Load demo data (synthetic town + open-pit mine, 2018 and 2024)")
+        b = QPushButton("Try demo data  (town + open-pit mine, 2018 vs 2024)")
+        b.setObjectName("ghost")
         b.clicked.connect(self._load_demo)
         lay.addWidget(b)
         lay.addStretch()
@@ -304,6 +504,7 @@ class MainWindow(QMainWindow):
         self.table.blockSignals(False)
         self.scene_combo.clear()
         self.scene_combo.addItems([s.label for s in self.scenes])
+        self._update_chips()
 
     def _table_edit(self, item):
         s = self.scenes[item.row()]
@@ -409,6 +610,7 @@ class MainWindow(QMainWindow):
                 it.setCheckState(0, Qt.Checked if spec.key in ("NDVI", "NDBI", "MNDWI", "BSI") else Qt.Unchecked)
                 top.addChild(it)
             self.tree.addTopLevelItem(top)
+        self.tree.setAlternatingRowColors(True)
         self.tree.expandAll()
         self.tree.resizeColumnToContents(0)
         lay.addWidget(self.tree)
@@ -417,7 +619,8 @@ class MainWindow(QMainWindow):
         b.clicked.connect(self._select_possible)
         r.addWidget(b)
         b = QPushButton("Compute selected indices")
-        b.setStyleSheet("font-weight:bold")
+        b.setObjectName("primary")
+        b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(self._run_indices)
         r.addWidget(b)
         lay.addLayout(r)
@@ -459,7 +662,7 @@ class MainWindow(QMainWindow):
     def _tab_lulc(self):
         w = QWidget()
         f = QFormLayout(w)
-        f.addRow(QLabel("Classifies every image in the Data tab and compares the first and last dates."))
+        f.addRow(self._hint("Classifies every image in the Data tab and compares the first and last dates."))
         self.method = QComboBox()
         self.method.addItem("Index rules (fast, no training needed)", "rules")
         self.method.addItem("Random Forest (supervised, most accurate)", "random_forest")
@@ -475,7 +678,8 @@ class MainWindow(QMainWindow):
         self.smooth.setValue(3)
         f.addRow("Majority filter window (px)", self.smooth)
         b = QPushButton("Run classification and change detection")
-        b.setStyleSheet("font-weight:bold")
+        b.setObjectName("primary")
+        b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(self._run_lulc)
         f.addRow(b)
         return w
@@ -497,7 +701,7 @@ class MainWindow(QMainWindow):
     def _tab_urban(self):
         w = QWidget()
         f = QFormLayout(w)
-        f.addRow(QLabel("Built-up land per date -> growth rate, UEII, Shannon entropy, landscape metrics,\n"
+        f.addRow(self._hint("Built-up land per date -> growth rate, UEII, Shannon entropy, landscape metrics,\n"
                         "infill / edge / leapfrog growth types and SDG 11.3.1 (if population given)."))
         self.pop_edit = QLineEdit()
         self.pop_edit.setPlaceholderText("e.g. 120000, 165000  (one per image, optional)")
@@ -509,7 +713,8 @@ class MainWindow(QMainWindow):
         self.reuse.setChecked(True)
         f.addRow(self.reuse)
         b = QPushButton("Run urban sprawl analysis")
-        b.setStyleSheet("font-weight:bold")
+        b.setObjectName("primary")
+        b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(self._run_urban)
         f.addRow(b)
         return w
@@ -536,7 +741,7 @@ class MainWindow(QMainWindow):
     def _tab_mine(self):
         w = QWidget()
         f = QFormLayout(w)
-        f.addRow(QLabel("Disturbed land (pits, dumps, tailings, roads) per date -> mine expansion,\n"
+        f.addRow(self._hint("Disturbed land (pits, dumps, tailings, roads) per date -> mine expansion,\n"
                         "rehabilitation, vegetation impact rings, pit-lake turbidity and mine index maps."))
         self.lease_edit = QLineEdit()
         f.addRow("Mine lease / AOI GeoJSON (recommended)", self._file_row(self.lease_edit, "Mine lease"))
@@ -551,7 +756,8 @@ class MainWindow(QMainWindow):
         self.ndvi_max.setValue(0.20)
         f.addRow("Max NDVI for disturbed land", self.ndvi_max)
         b = QPushButton("Run mine monitoring")
-        b.setStyleSheet("font-weight:bold")
+        b.setObjectName("primary")
+        b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(self._run_mine)
         f.addRow(b)
         return w
@@ -592,6 +798,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(f)
         lay.addWidget(QLabel("Results to include (tick / untick):"))
         self.section_list = QListWidget()
+        self.section_list.setObjectName("results")
         lay.addWidget(self.section_list)
         r = QHBoxLayout()
         self.r_pdf = QCheckBox("Also make PDF")
@@ -601,7 +808,8 @@ class MainWindow(QMainWindow):
         b.clicked.connect(self._clear_sections)
         r.addWidget(b)
         b = QPushButton("Generate report")
-        b.setStyleSheet("font-weight:bold")
+        b.setObjectName("primary")
+        b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(self._make_report)
         r.addWidget(b)
         lay.addLayout(r)
@@ -612,6 +820,7 @@ class MainWindow(QMainWindow):
         self.section_list.clear()
         self._figs.clear()
         self.fig_combo.clear()
+        self._placeholder()
 
     def _make_report(self):
         secs = [s for i, s in enumerate(self.sections) if self.section_list.item(i).checkState() == Qt.Checked]
@@ -621,6 +830,7 @@ class MainWindow(QMainWindow):
         if self.r_intro.toPlainText().strip():
             secs = [rp.Section("Introduction", self.r_intro.toPlainText().strip())] + secs
         out = os.path.join(self.outdir, "report")
+        self._restore_sizes()
 
         def build(log):
             log("Building report...")
@@ -649,7 +859,8 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setStyle("Fusion")
+    from . import theme
+    theme.apply(app)
     icon = os.path.join(os.path.dirname(__file__), "..", "assets", "icon.png")
     if os.path.exists(icon):
         app.setWindowIcon(QIcon(icon))

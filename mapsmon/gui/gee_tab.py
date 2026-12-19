@@ -31,7 +31,7 @@ class GeeTab(QWidget):
         self.main = main
         st = load_settings()
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(
+        lay.addWidget(main._hint(
             "Use Google Earth Engine for big jobs: large regions, many years, full Landsat archive (1984+) or "
             "Sentinel-2 (2017+).\nYou need a Google Cloud project registered for Earth Engine "
             "(free for research / non-commercial: code.earthengine.google.com/register)."))
@@ -88,7 +88,7 @@ class GeeTab(QWidget):
         f.addRow("Scale (m)", self.scale)
         r = QHBoxLayout()
         b = QPushButton("Run on Earth Engine")
-        b.setStyleSheet("font-weight:bold")
+        b.setObjectName("primary")
         b.clicked.connect(self.run)
         r.addWidget(b)
         b = QPushButton("Copy Code Editor script")
@@ -114,6 +114,7 @@ class GeeTab(QWidget):
         def done(msg):
             self.main.ee_ready = True
             self.status.setText(msg)
+            self.main._update_chips()
 
         self.main._run(job, on_done=done)
 
