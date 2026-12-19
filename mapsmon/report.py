@@ -211,7 +211,21 @@ def fig_title(fig) -> str:
     return ax.get_title("left") or ax.get_title() or ax.get_title("right")
 
 
+def fig_title_from(titles: dict) -> str:
+    return titles.get("left") or titles.get("center") or titles.get("right") or ""
+
+
+def _own_canvas(fig):
+    """The GUI shows every figure on one shared canvas; give a figure its own canvas before saving it,
+    otherwise savefig renders whichever figure is currently on screen."""
+    if getattr(fig.canvas, "figure", fig) is not fig:
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        FigureCanvasAgg(fig)
+    return fig
+
+
 def fig_to_png(fig, path: Optional[str] = None, dpi: int = 200) -> bytes:
+    _own_canvas(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
     data = buf.getvalue()
@@ -320,12 +334,18 @@ class Report:
                 plt.close(fig)
                 for f in s.figures:
                     fig_no += 1
+                    _own_canvas(f)
+                    saved = None
                     if f.axes:
-                        t0 = fig_title(f)
-                        for loc in ("left", "center", "right"):
-                            f.axes[0].set_title("", loc=loc)
-                        f.axes[0].set_title(f"Figure {fig_no}. {t0}")
+                        ax0 = f.axes[0]
+                        saved = {loc: ax0.get_title(loc) for loc in ("left", "center", "right")}
+                        for loc in saved:
+                            ax0.set_title("", loc=loc)
+                        ax0.set_title(f"Figure {fig_no}. {fig_title_from(saved)}")
                     pdf.savefig(f)
+                    if saved is not None:  # restore so a second report does not stack "Figure N." prefixes
+                        for loc, t in saved.items():
+                            ax0.set_title(t, loc=loc)
         return path
 
     def save_tables(self, folder: str) -> List[str]:

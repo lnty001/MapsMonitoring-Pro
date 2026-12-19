@@ -1,7 +1,7 @@
 ; Inno Setup script - optional Windows installer around the portable folder.
 #define AppVersion GetEnv("APP_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 
 [Setup]
