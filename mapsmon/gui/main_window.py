@@ -77,6 +77,122 @@ class BandMapDialog(QDialog):
         self.scene.offset = float(self.offset.text())
 
 
+class StackDialog(QDialog):
+    """Pick raw Sentinel-2 / Landsat band files (or the downloaded .zip / .SAFE folder) to stack."""
+    SENSOR_CHOICES = [("Detect automatically", "auto"), ("Sentinel-2", "S2"),
+                      ("Landsat 8 / 9 (Collection 2 Level-2)", "L89"),
+                      ("Landsat 4 / 5 / 7 (Collection 2 Level-2)", "L57")]
+
+    def __init__(self, parent=None, paths=None, aoi: str = "", outdir: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle("Stack satellite bands into one GeoTIFF")
+        self.setMinimumWidth(640)
+        self.outdir = outdir
+        lay = QVBoxLayout(self)
+        hint = QLabel("Pick the band files of <b>one date</b> (e.g. B02, B03, B04 ... or SR_B1 ... SR_B7), "
+                      "or simply the downloaded <b>.zip / .tar</b> or the unzipped <b>.SAFE</b> folder. "
+                      "Bands are resampled to one grid and saved as a single multiband GeoTIFF "
+                      "with the right sensor preset.")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.files = QListWidget()
+        self.files.setMinimumHeight(140)
+        lay.addWidget(self.files)
+        row = QHBoxLayout()
+        for txt, fn in [("Add band files / archive...", self._add_files), ("Add folder (.SAFE)...", self._add_dir),
+                        ("Clear", self.files.clear), ("Check files", self._check)]:
+            b = QPushButton(txt)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch()
+        lay.addLayout(row)
+        f = QFormLayout()
+        self.sensor = QComboBox()
+        for t, k in self.SENSOR_CHOICES:
+            self.sensor.addItem(t, k)
+        f.addRow("Sensor", self.sensor)
+        self.res = QComboBox()
+        self.res.addItem("Native (Sentinel-2 10 m, Landsat 30 m)", None)
+        self.res.addItem("20 m (Sentinel-2, 4x smaller file)", 20.0)
+        self.res.addItem("30 m (match Landsat)", 30.0)
+        f.addRow("Pixel size", self.res)
+        self.aoi = QLineEdit(aoi)
+        self.aoi.setPlaceholderText("optional GeoJSON - strongly recommended for full Sentinel-2 tiles")
+        arow = QHBoxLayout()
+        arow.addWidget(self.aoi, 1)
+        b = QPushButton("Browse")
+        b.clicked.connect(lambda: self.aoi.setText(
+            QFileDialog.getOpenFileName(self, "Study area", "", "GeoJSON (*.geojson *.json)")[0] or self.aoi.text()))
+        arow.addWidget(b)
+        f.addRow("Clip to study area", arow)
+        self.clouds = QCheckBox("Mask clouds and cloud shadows (uses SCL / QA_PIXEL when present)")
+        f.addRow("", self.clouds)
+        self.out = QLineEdit()
+        self.out.setPlaceholderText("automatic: <output folder>/stacks/<sensor>_<date>_<tile>_stack.tif")
+        orow = QHBoxLayout()
+        orow.addWidget(self.out, 1)
+        b = QPushButton("Browse")
+        b.clicked.connect(lambda: self.out.setText(
+            QFileDialog.getSaveFileName(self, "Save stack as", self.outdir, "GeoTIFF (*.tif)")[0] or self.out.text()))
+        orow.addWidget(b)
+        f.addRow("Output file", orow)
+        lay.addLayout(f)
+        self.summary = QPlainTextEdit()
+        self.summary.setReadOnly(True)
+        self.summary.setMaximumHeight(150)
+        self.summary.setPlaceholderText("Press 'Check files' to see what was found.")
+        lay.addWidget(self.summary)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Stack and add to project")
+        bb.accepted.connect(self._accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        for p in paths or []:
+            self.files.addItem(p)
+        if paths:
+            self._check()
+
+    def paths(self):
+        return [self.files.item(i).text() for i in range(self.files.count())]
+
+    def options(self) -> dict:
+        return {"sensor": self.sensor.currentData(), "resolution": self.res.currentData(),
+                "aoi_geojson": self.aoi.text().strip() or None, "mask_clouds": self.clouds.isChecked(),
+                "out_path": self.out.text().strip() or None}
+
+    def _add_files(self):
+        ps, _ = QFileDialog.getOpenFileNames(
+            self, "Band files or downloaded archive", "",
+            "Satellite bands / archives (*.jp2 *.tif *.tiff *.TIF *.zip *.tar *.gz *.tgz *.xml *.txt);;All files (*)")
+        for p in ps:
+            self.files.addItem(p)
+        if ps:
+            self._check()
+
+    def _add_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "Folder with the band files (.SAFE or unzipped download)")
+        if d:
+            self.files.addItem(d)
+            self._check()
+
+    def _check(self) -> bool:
+        from ..stack import plan_stack
+        try:
+            plan = plan_stack(self.paths(), self.sensor.currentData())
+        except Exception as e:  # shown to the user, not fatal
+            self.summary.setPlainText(f"Problem: {e}")
+            return False
+        self.summary.setPlainText(plan.summary())
+        return True
+
+    def _accept(self):
+        if not self.paths():
+            QMessageBox.warning(self, APP_NAME, "Add the band files, archive or folder first.")
+            return
+        if self._check():
+            self.accept()
+
+
 # ----------------------------------------------------------------------------------------------- main
 class MainWindow(QMainWindow):
     COLS = ["Label", "Year", "Sensor preset", "File"]
@@ -432,8 +548,10 @@ class MainWindow(QMainWindow):
     def _tab_data(self):
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.addWidget(self._hint("<b>Images</b> - satellite scenes (Sentinel-2, Landsat, Planet...) or drone "
-                             "orthomosaics (RGB or multispectral). Add one per date, oldest first."))
+        lay.addWidget(self._hint("<b>Images</b> - one multiband GeoTIFF per date, oldest first: a drone "
+                             "orthomosaic (RGB or multispectral) or a stacked satellite scene. Downloaded "
+                             "Sentinel-2 / Landsat come as one file per band (or a .zip / .SAFE): use "
+                             "<b>Stack bands</b> to turn them into one GeoTIFF first."))
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
@@ -445,7 +563,8 @@ class MainWindow(QMainWindow):
         self.table.setMinimumHeight(190)
         lay.addWidget(self.table)
         row = QHBoxLayout()
-        for txt, fn in [("+  Add images", self._add_images), ("Band mapping", self._band_map),
+        for txt, fn in [("+  Add images", self._add_images), ("Stack bands...", self._stack_bands),
+                        ("Band mapping", self._band_map),
                         ("Image info", self._image_info), ("Remove", self._remove_image)]:
             b = QPushButton(txt)
             b.clicked.connect(fn)
@@ -521,20 +640,59 @@ class MainWindow(QMainWindow):
         self.scene_combo.addItems([x.label for x in self.scenes])
 
     def _add_images(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Add images", "",
-                                                "Rasters (*.tif *.tiff *.jp2 *.img *.vrt *.dat);;All files (*)")
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Add images", "",
+            "Rasters (*.tif *.tiff *.jp2 *.img *.vrt *.dat);;Satellite downloads (*.zip *.tar *.gz);;All files (*)")
+        if not paths:
+            return
+        from ..stack import looks_like_raw_bands
+        if looks_like_raw_bands(paths):
+            ans = QMessageBox.question(
+                self, APP_NAME, "These look like separate Sentinel-2 / Landsat band files or a downloaded archive.\n\n"
+                "The analysis needs one multiband GeoTIFF per date. Stack them now?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            if ans == QMessageBox.Yes:
+                self._stack_bands(paths=paths)
+                return
         import re
         for p in paths:
             try:
                 s = Scene.open(p)
-                m = re.search(r"(19|20)\d{2}", os.path.basename(p))
-                s.year = int(m.group(0)) if m else None
+                if s.year is None:
+                    m = re.search(r"(19|20)\d{2}", os.path.basename(p))
+                    s.year = int(m.group(0)) if m else None
+                info = s.info()
                 self.scenes.append(s)
-                self.log(f"Added {p} (guessed preset {s.preset} - check it)")
+                self.log(f"Added {p} ({info['width']:,} x {info['height']:,} px, {info['count']} bands, "
+                         f"preset {s.preset} - check it)")
+                if info["count"] == 1:
+                    QMessageBox.warning(self, APP_NAME, f"{os.path.basename(p)} has only one band. Land cover and "
+                                        "most indices need several bands: use Stack bands for satellite band files.")
+                elif not {"red", "green"} <= set(s.bands):
+                    self.log(f"  {s.label}: band mapping unknown - choose a Sensor preset or Band mapping.")
             except Exception as e:
                 QMessageBox.warning(self, "Cannot open", f"{p}\n{e}")
         self.scenes.sort(key=lambda s: (s.year is None, s.year or 0))
         self._refresh_table()
+
+    def _stack_bands(self, checked=False, paths=None):
+        d = StackDialog(self, paths=paths, aoi=self.aoi_edit.text(), outdir=os.path.join(self.outdir, "stacks"))
+        if not d.exec():
+            return
+        from .. import stack as stk
+        opts = d.options()
+        files = d.paths()
+
+        def done(res):
+            s = Scene.open(res["path"], label=res["label"])
+            s.year = res["year"] if res["year"] is not None else s.year
+            self.scenes.append(s)
+            self.scenes.sort(key=lambda x: (x.year is None, x.year or 0))
+            self._refresh_table()
+            self.log(f"Added stacked image {res['path']} (preset {s.preset}, scale {s.scale:g}, "
+                     f"offset {s.offset:g}).")
+
+        self._run(stk.stack_bands, files, outdir=os.path.join(self.outdir, "stacks"), on_done=done, **opts)
 
     def _selected(self) -> Optional[int]:
         r = self.table.currentRow()
@@ -856,7 +1014,38 @@ class MainWindow(QMainWindow):
         d.exec()
 
 
+def _install_crash_handlers():
+    """Never vanish silently: log hard crashes to a file and show unexpected errors in a dialog."""
+    import faulthandler
+    from ..settings import _path as settings_path
+    folder = os.path.dirname(settings_path())
+    try:
+        os.makedirs(folder, exist_ok=True)
+        log_path = os.path.join(folder, "crash.log")
+        fh = open(log_path, "a", encoding="utf-8")
+        faulthandler.enable(file=fh)
+    except OSError:
+        log_path, fh = None, None
+
+    def hook(etype, value, tb):
+        text = "".join(traceback.format_exception(etype, value, tb))
+        if fh:
+            import datetime
+            fh.write(f"\n--- {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n{text}")
+            fh.flush()
+        if QApplication.instance() is not None:
+            msg = str(value) or etype.__name__
+            if isinstance(value, MemoryError):
+                msg = ("Not enough memory for this image at this resolution. Increase 'Downsampling' on the "
+                       "Data page or clip the image to your study area (Stack bands > Clip).")
+            QMessageBox.critical(None, APP_NAME, f"{msg}\n\n{text[-2500:]}"
+                                 + (f"\n\nDetails saved to {log_path}" if log_path else ""))
+
+    sys.excepthook = hook
+
+
 def main():
+    _install_crash_handlers()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     from . import theme

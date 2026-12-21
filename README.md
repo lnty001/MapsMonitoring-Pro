@@ -43,6 +43,26 @@ mapsmon --help                # command line
 3. Run **2 Indices**, **3 LULC & change**, **4 Urban sprawl** or **5 Mine monitoring**. Maps and charts appear on the right; GeoTIFFs go to the output folder.
 4. **7 Report** > fill in the title > *Generate report*. The HTML report opens in your browser; PDF and CSV tables are next to it.
 
+### Which images to load
+The analysis needs **one multiband GeoTIFF per date** (all bands of that date in one file):
+
+| You have | What to do |
+|---|---|
+| Drone orthomosaic (RGB or multispectral) | *Add images* directly, preset *Drone RGB* / *DJI P4M* / *MicaSense*. For large ones keep *Downsampling* at 4-16. |
+| Sentinel-2 L2A download (`.zip`, `.SAFE` folder or separate `B02`, `B03` ... `.jp2` files) | **Stack bands...** on the Data page. Pick the zip, the `.SAFE` folder or the band files. |
+| Landsat 8/9 or 4/5/7 Collection 2 **Level-2** (`..._SR_B1.TIF` ... `SR_B7.TIF` or the `.tar`) | **Stack bands...**. Level-1 files (`_B1.TIF` without `SR_`) are refused: download Level-2. |
+| GeoTIFF exported from the Earth Engine tab | *Add images* directly. |
+
+*Stack bands* finds the bands (also inside the zip / tar), resamples them onto one grid (Sentinel-2 10 m; 20 m bands
+upsampled), optionally clips to the study area and masks clouds (SCL / QA_PIXEL), writes
+`<output>/stacks/<sensor>_<date>_<tile>_stack.tif` and adds it with the right preset, date, scale and offset
+(Sentinel-2 processing baseline 04.00+ offset is applied automatically). A full Sentinel-2 tile is 110 x 110 km:
+**clip to your study area** to keep full 10 m detail. Images larger than 16 million pixels per band are analysed with
+automatic downsampling so the app does not run out of memory.
+
+If the app ever closes unexpectedly, the details are in `crash.log` in the settings folder
+(`%APPDATA%\MapsMonitoringPro`, or next to the app in the portable version).
+
 ### Drone imagery tips
 * RGB orthomosaics: preset *Drone RGB* (8-bit; for 16-bit set scale `1/65535` in *Band mapping*). RGB indices and the RGB-based classification/mine footprint are available.
 * Multispectral (DJI P4M, Mavic 3M, MicaSense): use the reflectance maps exported by DJI Terra / Pix4D / Metashape and the matching preset.
@@ -64,6 +84,8 @@ mapsmon indices scene.tif --preset S2_L2A_10 --indices NDVI NDBI BSI IOR -o out 
 mapsmon urban city_2015.tif city_2024.tif --years 2015 2024 --population 120000 165000 -o out --report
 mapsmon mine mine_2018.tif mine_2024.tif --years 2018 2024 --lease lease.geojson -o out --report
 mapsmon lulc a.tif b.tif --method random_forest --training train.geojson -o out --report
+mapsmon stack S2A_MSIL2A_20240115T081229_N0510_R078_T35JPM_20240115T112233.zip --aoi site.geojson -o stacks
+mapsmon stack LC09_L2SP_170078_20240110_20240111_02_T1_SR_B*.TIF --mask-clouds -o stacks
 mapsmon demo -o demo_out
 ```
 
@@ -80,6 +102,7 @@ mapsmon/
   indices.py      index library (numpy + Earth Engine expressions from one definition)
   sensors.py      sensor presets (band order, scaling)
   raster.py       reading/writing rasters, alignment, block processing
+  stack.py        stacks Sentinel-2 / Landsat band files (or .zip/.tar/.SAFE) into one GeoTIFF
   classify.py     rules / Random Forest / K-means, accuracy assessment
   change.py       areas, transition matrix, change maps, index differencing
   sprawl.py       urban sprawl metrics (UEII, entropy, LEI growth types, SDG 11.3.1)

@@ -35,9 +35,23 @@ class Scene:
             named = bands_from_descriptions(ds.descriptions)
             key = preset or guess_preset(ds.count, ds.dtypes[0]) or "CUSTOM"
             is_float = ds.dtypes[0].startswith("float")
+            tags = ds.tags()
         p: SensorPreset = PRESETS[key]
         bands = dict(p.bands)
         scale, offset = p.scale, p.offset
+        if preset is None and tags.get("MAPSMON_BANDS"):
+            # stacks written by mapsmon.stack carry their own band mapping and scaling
+            import json
+            try:
+                bands = {k: int(v) for k, v in json.loads(tags["MAPSMON_BANDS"]).items()}
+                scale = float(tags.get("MAPSMON_SCALE", scale))
+                offset = float(tags.get("MAPSMON_OFFSET", offset))
+                key = tags.get("MAPSMON_PRESET") if tags.get("MAPSMON_PRESET") in PRESETS else "CUSTOM"
+                if year is None and tags.get("MAPSMON_DATE"):
+                    year = int(tags["MAPSMON_DATE"][:4])
+                named = {}
+            except (ValueError, TypeError):
+                pass
         if named and preset is None:
             bands = named
             scale, offset = (1.0, 0.0) if is_float else (p.scale, p.offset)

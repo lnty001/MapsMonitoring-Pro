@@ -25,9 +25,30 @@ def _noop(msg: str) -> None:  # pragma: no cover
 ALL_BANDS = ["coastal", "blue", "green", "red", "rededge", "nir", "swir1", "swir2", "tir"]
 
 
+# Largest working grid (pixels per band) analysed in memory. A full Sentinel-2 tile at 10 m is 120 Mpx per
+# band; read as float32 for 9 bands x 2 dates that is ~9 GB and the app runs out of memory. Above this
+# limit the downsampling factor is raised automatically (GeoTIFF index files stay full resolution).
+MAX_WORK_PIXELS = 16_000_000
+
+
+def safe_factor(scene: Scene, factor: int = 1, log: Log = _noop, max_pixels: int = MAX_WORK_PIXELS) -> int:
+    """Smallest factor >= ``factor`` that keeps the working grid under ``max_pixels``."""
+    factor = max(int(factor or 1), 1)
+    info = scene.info()
+    w, h = info["width"], info["height"]
+    need = max(math.ceil(math.sqrt(w * h / max_pixels)), 1)
+    if need > factor:
+        log(f"{scene.label} is {w:,} x {h:,} px - too large to analyse at full resolution in memory. "
+            f"Using downsampling {need} ({w // need:,} x {h // need:,} px). Clip to your study area "
+            "(Stack bands > Clip) to keep full detail.")
+        return need
+    return factor
+
+
 def load_stack(scenes: Sequence[Scene], factor: int = 1, log: Log = _noop):
     """Read every scene onto the grid of the first one (handles different sensors, dates, resolutions)."""
     ref = scenes[0]
+    factor = safe_factor(ref, factor, log)
     prof = ref.profile(factor)
     stack = [ref.read_bands(ALL_BANDS, factor=factor)]
     log(f"Reference grid: {prof['width']} x {prof['height']} px from {ref.label}")
@@ -64,8 +85,9 @@ def run_indices(scene: Scene, keys: Sequence[str], outdir: str, factor: int = 1,
                 log: Log = _noop) -> report.Section:
     os.makedirs(outdir, exist_ok=True)
     sec = report.Section("Spectral indices", f"Indices computed for {scene.label} ({scene.preset}).")
-    bands = scene.read_bands(ALL_BANDS, factor=max(factor, 1))
-    prof = scene.profile(max(factor, 1))
+    factor = safe_factor(scene, factor, log)
+    bands = scene.read_bands(ALL_BANDS, factor=factor)
+    prof = scene.profile(factor)
     rows = []
     if {"red", "green", "blue"} <= set(bands):
         sec.figures.append(report.rgb_preview(bands, f"{scene.label} - true colour", prof))

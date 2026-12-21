@@ -7,6 +7,8 @@ Examples
   mapsmon urban 2015.tif 2024.tif --years 2015 2024 --population 120000 165000 -o out --report
   mapsmon mine 2018.tif 2024.tif --years 2018 2024 --lease lease.geojson -o out --report
   mapsmon lulc 2018.tif 2024.tif --method random_forest --training train.geojson -o out --report
+  mapsmon stack S2A_MSIL2A_20240115T081229_N0510_R078_T35JPM_20240115T112233.zip --aoi site.geojson -o stacks
+  mapsmon stack LC09_L2SP_170078_20240110_20240111_02_T1_SR_B*.TIF --mask-clouds -o stacks
   mapsmon demo -o demo_out
 """
 from __future__ import annotations
@@ -74,6 +76,14 @@ def main(argv=None) -> int:
     p.add_argument("--lease")
     p.add_argument("--bsi", type=float, default=0.1)
     p.add_argument("--ndvi-max", type=float, default=0.2)
+    p = sub.add_parser("stack", help="stack Sentinel-2 / Landsat band files (or .zip/.tar/.SAFE) into one GeoTIFF")
+    p.add_argument("inputs", nargs="+", help="band files, a downloaded .zip/.tar, or a .SAFE / unzipped folder")
+    p.add_argument("--sensor", default="auto", choices=["auto", "S2", "L89", "L57"])
+    p.add_argument("--res", type=float, help="output pixel size in metres (default: finest band)")
+    p.add_argument("--aoi", help="clip to this study area GeoJSON (lon/lat)")
+    p.add_argument("--mask-clouds", action="store_true", help="mask clouds/shadows with SCL or QA_PIXEL")
+    p.add_argument("--output", help="output .tif (default: <out>/<sensor>_<date>_<tile>_stack.tif)")
+    p.add_argument("-o", "--out", default="mapsmon_stacks")
     p = sub.add_parser("demo")
     p.add_argument("-o", "--out", default="mapsmon_demo")
     a = ap.parse_args(argv)
@@ -88,6 +98,14 @@ def main(argv=None) -> int:
         from .sensors import PRESETS
         for k, p in PRESETS.items():
             print(f"{k:12s} {p.name}")
+        return 0
+    if a.cmd == "stack":
+        import glob
+        from .stack import stack_bands
+        files = [g for x in a.inputs for g in (sorted(glob.glob(x)) or [x])]
+        res = stack_bands(files, out_path=a.output, outdir=a.out, sensor=a.sensor, resolution=a.res,
+                          aoi_geojson=a.aoi, mask_clouds=a.mask_clouds, log=log)
+        print("Stack:", res["path"])
         return 0
     if a.cmd == "demo":
         from .demo import make_demo
